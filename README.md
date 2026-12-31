@@ -4,7 +4,27 @@
 
 ![天枢 Team 工作台。预览使用本地模拟数据。](Artwork/Workspace.png)
 
-## 在 Mac 上试用
+## 下载安装
+
+**[下载 macOS 通用安装包（DMG）](https://github.com/duyaota-ctrl/tianshu-team/releases/latest/download/Tianshu-Team-universal.dmg)** · [版本说明与校验值](https://github.com/duyaota-ctrl/tianshu-team/releases/latest)
+
+支持 macOS 13 及以上，Apple 芯片和 Intel Mac 使用同一个安装包。无需安装 Xcode 或 Swift。
+
+1. 下载 DMG，双击打开，把「天枢 Team」拖入 Applications 文件夹。
+2. 推出磁盘映像，从「应用程序」打开「天枢 Team」。
+3. 点击「添加第一个环境」，填写自己的 SSH 别名。项目不附带主机凭据。
+
+当前版本使用本地签名，未经 Apple 公证。首次打开时，macOS 可能提示无法验证开发者。请先核对下载来源和校验值，确认可信后参考 [Apple 的说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」确认。若提示文件损坏、包含恶意软件或校验失败，请停止安装。
+
+如需核验，下载同一版本的 DMG 和 `.dmg.sha256` 文件，在两者所在的目录执行下列命令。结果应显示 `OK`。
+
+```sh
+shasum -a 256 -c Tianshu-Team-universal.dmg.sha256
+```
+
+安装包内也有命令行工具。按默认位置安装后，在终端运行 `"/Applications/天枢 Team.app/Contents/MacOS/tianshu" list --json` 即可列出本机的环境。
+
+## 从源码构建
 
 构建目标为 macOS 13 及以上，需 Swift 6 工具链和 macOS SDK。首次构建需要从 GitHub 获取 Package.resolved 锁定的依赖。请在解压后的项目根目录执行。
 
@@ -69,6 +89,14 @@ open "dist/天枢 Team.app"
 脚本先构建应用并校验签名，再使用临时环境文件和两个本地 Shell 测试。AppKit 测试需要已经登录的 macOS 图形会话。测试覆盖配置校验、参数引用、空列表、最后一项删除、异常写入、YAML 折叠、标签隔离和窄窗口。加入 `--preview` 可以用模拟数据重新生成上面的截图。
 
 `Sources/TianshuCore` 管理配置、参数和目标选择，`Sources/CLI` 提供命令行，`Sources/Desktop` 包含原生 AppKit 工作台、终端、输出和侧栏。终端使用 [SwiftTerm 1.20.0](https://github.com/migueldeicaza/SwiftTerm/tree/v1.20.0)，随附 [第三方许可](ThirdParty/SwiftTerm-LICENSE.txt)。图标源图与生成提示词在 `Artwork/`。
+
+## 打包与发布
+
+在已登录 macOS 图形会话的构建机上执行 `./Scripts/dmg.sh`，脚本会编译两种架构、制作磁盘映像、验证签名并启动复制出的应用。校验通过后，安装包和 SHA-256 文件位于 `dist/`。
+
+[GitHub Actions](https://github.com/duyaota-ctrl/tianshu-team/actions/workflows/macos.yml) 在向 `main` 推送、向 `main` 提交 PR 或手动运行时进行构建和验证，测试包保留 7 天。Apple 芯片和 Intel 两台构建机验证同一份 DMG。
+
+发布正式版时，维护者先在 `Artwork/Info.plist` 更新 `CFBundleShortVersionString` 和递增的 `CFBundleVersion`，合入 `main` 并等待测试通过。在该提交上创建并推送新的 `v主版本.次版本.修订号` 标签。只有推送与应用版本一致的标签、且两种架构验证通过，才会自动发布 GitHub Release。已有发行版不会被覆盖。
 
 ## 参与开发和许可
 
