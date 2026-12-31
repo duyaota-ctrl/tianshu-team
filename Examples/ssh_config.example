@@ -1,0 +1,7 @@
+# 只作格式示例。在本人的 SSH 配置中填写已授权、已核对的主机。
+Host team-dev
+    HostName dev.example.org
+    User developer
+    Port 22
+    StrictHostKeyChecking yes
+    ForwardAgent no

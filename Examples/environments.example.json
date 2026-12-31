@@ -1,0 +1,4 @@
+[
+  { "name": "dev-shell", "group": "开发", "host": "team-dev" },
+  { "name": "dev-apps", "group": "开发", "host": "team-dev", "kubectl": true, "namespace": "apps", "kubeconfig": "/etc/kubernetes/dev-reader.conf" }
+]
