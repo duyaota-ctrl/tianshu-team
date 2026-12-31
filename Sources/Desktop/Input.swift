@@ -111,9 +111,20 @@ enum TerminalCompletion {
         return Array(token.preceding.dropFirst())
     }
 
+    static func configPath(_ prefix: String, after args: [String]) -> (option: String, value: String)? {
+        let key = "--kubeconfig="
+        if args.contains("--") { return nil }
+        if prefix.hasPrefix(key) { return (key, String(prefix.dropFirst(key.count))) }
+        if args.last == "--kubeconfig" { return ("", prefix) }
+        return nil
+    }
+
     static func offline(_ token: CompletionToken, profile: EnvironmentProfile) -> CompletionChoices {
         guard let args = kubectlArgs(token, profile: profile) else {
             return CompletionChoices(words: token.preceding.isEmpty ? shell : [])
+        }
+        if token.prefix.hasPrefix("--") && !args.contains("--") {
+            return CompletionChoices(words: ["--kubeconfig", "--context", "--namespace", "--output", "--help"])
         }
         if args.isEmpty { return CompletionChoices(words: verbs) }
         if args.last == "-o" { return CompletionChoices(words: ["yaml","wide","json","name"]) }
@@ -123,6 +134,10 @@ enum TerminalCompletion {
     static func remote(_ token: CompletionToken, profile: EnvironmentProfile, directory: ShellDirectory?) throws -> CompletionChoices {
         let host = profile.commandHost
         if let args = kubectlArgs(token, profile: profile) {
+            if let path = configPath(token.prefix, after: args) {
+                let candidates = try paths(host, directory: directory, prefix: path.value, directories: false, extensions: [])
+                return CompletionChoices(words: candidates.words.map { path.option + $0 })
+            }
             let line = profile.kubectlPrefix(completion: true) + (args + [token.prefix]).map(shellQuote).joined(separator: " ")
             let result = try host.execute((directory?.prepare(line) ?? line) + " 2>/dev/null")
             var lines = result.output.split(whereSeparator: \.isNewline).map(String.init)

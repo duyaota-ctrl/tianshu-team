@@ -64,8 +64,15 @@ open "dist/天枢 Team.app"
 
 - 工作台中选择 kubectl 模式，输入 `get pods -o yaml`。命令完成后显示高亮和行号。行首箭头折叠区块，YAML 菜单可跳转字段。⇧⌘F 在完整输出中查找，「复制全部」包括折叠内容。
 - ⌘T 新开 SSH 终端，⌃Tab 切换，⌘1 回到工作台，⌘W 关闭当前终端。每个标签有独立 Shell 和滚动记录。工作台会按环境记住当前目录。退出后不恢复临时命令和会话。
+- 在新开的 Bash 或 Zsh 终端输入 `kubectl --kubec` 后按 Tab 补全参数。若当前目录有 `demo-config`，输入 `kubectl --kubeconfig=dem` 后按 Tab 补全文件名。工作台也支持等号和空格两种写法。多个候选时可继续输入几个字符缩小范围。
 - ⌘F 查找环境。拖动分组或组内条目排序。右键环境可移动或删除。
 - 普通工作台命令等待约 35 秒。取消或超时只会停止本地等待，远端任务可能仍在运行，请核实后再决定是否重试。交互式或长时间任务建议使用终端标签。
+
+### 终端补全如何工作
+
+新终端优先沿用远端已有的补全规则，否则尝试在当前会话加载远端 `kubectl completion`。Bash 缺少 bash-completion 时仍可补常用参数和文件名。资源名补全可能查询集群，结果取决于远端 kubectl 版本、连接和当前账户权限。
+
+天枢不改写远端启动文件。Zsh 会在远端私有临时目录创建启动脚本，读取时即清理。自定义提示符或启动脚本可能阻止自动加载。SSH 别名配置了 `RemoteCommand` 时沿用原命令。按住 ⌥ 点击「新建终端」也可使用原始 SSH 登录方式。
 
 ## 给 Agent 使用
 
@@ -86,7 +93,7 @@ open "dist/天枢 Team.app"
 ./Scripts/test.sh
 ```
 
-脚本先构建应用并校验签名，再使用临时环境文件和两个本地 Shell 测试。AppKit 测试需要已经登录的 macOS 图形会话。测试覆盖配置校验、参数引用、空列表、最后一项删除、异常写入、YAML 折叠、标签隔离和窄窗口。加入 `--preview` 可以用模拟数据重新生成上面的截图。
+脚本先构建应用并校验签名，再使用临时环境文件和本地 Shell 测试。AppKit 测试需要已经登录的 macOS 图形会话。测试覆盖配置校验、参数引用、空列表、最后一项删除、异常写入、YAML 折叠、Bash 和 Zsh 的 Tab 补全、标签隔离和窄窗口。加入 `--preview` 可以用模拟数据重新生成上面的截图。
 
 `Sources/TianshuCore` 管理配置、参数和目标选择，`Sources/CLI` 提供命令行，`Sources/Desktop` 包含原生 AppKit 工作台、终端、输出和侧栏。终端使用 [SwiftTerm 1.20.0](https://github.com/migueldeicaza/SwiftTerm/tree/v1.20.0)，随附 [第三方许可](ThirdParty/SwiftTerm-LICENSE.txt)。图标源图与生成提示词在 `Artwork/`。
 
@@ -100,6 +107,6 @@ open "dist/天枢 Team.app"
 
 ## 参与开发和许可
 
-0.1.0 聚焦 SSH、远程 kubectl 和 Agent 命令行。项目不附带任何可登录的环境。欢迎通过 Issue 和 Pull Request 一起改进。提交前请运行 `./Scripts/test.sh`，复现问题请使用虚构主机、模拟数据和脱敏截图。
+当前版本聚焦 SSH、远程 kubectl 和 Agent 命令行。项目不附带任何可登录的环境。欢迎通过 Issue 和 Pull Request 一起改进。提交前请运行 `./Scripts/test.sh`，复现问题请使用虚构主机、模拟数据和脱敏截图。
 
 本项目采用 [MIT 许可证](LICENSE)，署名为 Tianshu Team contributors。第三方组件保留各自的许可和版权声明。

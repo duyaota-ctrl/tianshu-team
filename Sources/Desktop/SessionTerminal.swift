@@ -3,6 +3,91 @@ import TianshuCore
 
 import SwiftTerm
 
+// Apply only to new interactive tabs. Never type commands into a live PTY:
+// the foreground program might be an editor, a password prompt or a gateway.
+enum InteractiveCompletion {
+    // Run after login profiles, once. Prefer any existing programmable completion.
+    private static let bash = #"""
+    if [[ -z ${__tianshu_prompt_done-} ]]; then
+        __tianshu_prompt_done=1
+        if [[ ${PROMPT_COMMAND-} == "$__tianshu_once" ]]; then
+            unset PROMPT_COMMAND __tianshu_prompt_done
+        fi
+        unset __tianshu_once
+        if ! complete -p kubectl >/dev/null 2>&1 && [[ $(type -P kubectl) == /* ]]; then
+            if ! declare -F _init_completion >/dev/null; then
+                for __ts_lib in /usr/share/bash-completion/bash_completion /etc/bash_completion /opt/homebrew/etc/profile.d/bash_completion.sh /usr/local/etc/profile.d/bash_completion.sh; do
+                    if [[ -r $__ts_lib ]]; then
+                        source "$__ts_lib" >/dev/null 2>&1 || :
+                        break
+                    fi
+                done
+                unset __ts_lib
+            fi
+            if ! complete -p kubectl >/dev/null 2>&1; then
+                if declare -F _init_completion >/dev/null || declare -F _get_comp_words_by_ref >/dev/null; then
+                    source <(command kubectl completion bash 2>/dev/null) >/dev/null 2>&1 || :
+                fi
+                # Older shells may accept process substitution without registering a rule.
+                if ! complete -p kubectl >/dev/null 2>&1; then
+                    complete -o default -W '--kubeconfig --namespace --context get describe logs exec apply config version' kubectl || :
+                fi
+            fi
+        fi
+    fi
+    """#
+
+    // Restore the original ZDOTDIR before loading the user's own startup files.
+    // The temporary file removes itself before reading the user's .zshenv.
+    private static let zsh = #"""
+    if [[ -n ${TIANSHU_ZDOT_SET-} ]]; then
+        export ZDOTDIR=$TIANSHU_ZDOT
+    else
+        unset ZDOTDIR
+    fi
+    unset TIANSHU_ZDOT_SET TIANSHU_ZDOT
+    if [[ -r ${ZDOTDIR-$HOME}/.zshenv ]]; then
+        source "${ZDOTDIR-$HOME}/.zshenv"
+    fi
+    __tianshu_complete_once() {
+        precmd_functions=(${precmd_functions:#__tianshu_complete_once})
+        unfunction __tianshu_complete_once
+        [[ ${commands[kubectl]-} == /* ]] || return 0
+        if (( ! $+functions[compdef] )); then
+            autoload -Uz compinit
+            compinit -i -D || return 0
+        fi
+        if [[ -z ${_comps[kubectl]-} ]]; then
+            source <(command kubectl completion zsh 2>/dev/null) >/dev/null 2>&1 || :
+        fi
+    }
+    precmd_functions+=(__tianshu_complete_once)
+    """#
+
+    private static let login = #"""
+    case "${SHELL##*/}" in
+        bash)
+            if [ -z "${PROMPT_COMMAND-}" ]; then
+                export PROMPT_COMMAND="$1" __tianshu_once="$1"
+            fi
+            exec "$SHELL" -il ;;
+        zsh)
+            if d=$(mktemp -d /tmp/tianshu-zsh.XXXXXXXX 2>/dev/null); then
+                if { printf 'command unlink %s/.zshenv; command rmdir %s\n' "$d" "$d"
+                     printf '%s\n' "$2"; } > "$d/.zshenv"; then
+                    export TIANSHU_ZDOT_SET=${ZDOTDIR+x} TIANSHU_ZDOT=${ZDOTDIR-}
+                    export ZDOTDIR=$d
+                    exec "$SHELL" -il
+                fi
+                rmdir "$d" 2>/dev/null || :
+            fi ;;
+    esac
+    exec "${SHELL:-/bin/sh}" -l
+    """#
+
+    static let command = "exec /bin/sh -c " + shellQuote(login) + " tianshu " + shellQuote(bash) + " " + shellQuote(zsh)
+}
+
 final class SessionTerminal: NSObject, NSWindowDelegate, TerminalViewDelegate, LocalProcessTerminalViewDelegate {
     private let window: NSWindow!
     private let terminal: LocalProcessTerminalView

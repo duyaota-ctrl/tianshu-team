@@ -1,4 +1,9 @@
 extension SessionTerminal {
+    func pressTab(_ text: String) {
+        precondition(executable == "/bin/bash" && window == nil)
+        terminal.send(source: terminal, data: Array(text.utf8)[...])
+        terminal.doCommand(by: #selector(NSResponder.insertTab(_:)))
+    }
     func typeLocal(_ command: String) {
         precondition(executable == "/bin/bash" && window == nil)
         terminal.send(source: terminal, data: Array((command+"\r").utf8)[...])
@@ -159,6 +164,52 @@ extension Dashboard {
         check(slots[0].ended && !second.active, "last exited")
         closeSlot(1)
         check(selectedSlot == 0 && slots.isEmpty && !workbench.isHidden, "return")
+        // Use a self-contained kubectl fixture. The only input sent is text + Tab, never a command to a server.
+        let temp = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("tab-test")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+        let fixture = """
+        #!/bin/sh
+        case "$*" in
+            'completion bash') echo "complete -o default -W '--kubeconfig get' kubectl" ;;
+            'completion zsh') echo '_test_kube() { if compset -P "--kubeconfig="; then _files; else compadd -- --kubeconfig; fi }; compdef _test_kube kubectl' ;;
+            *) exit 64 ;;
+        esac
+        """
+        let tool = temp.appendingPathComponent("kubectl")
+        try fixture.write(to: tool, atomically: false, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        try "".write(to: temp.appendingPathComponent("demo-config"), atomically: false, encoding: .utf8)
+        for shell in ["bash","zsh"] {
+            let rc = """
+            cd "$HOME"
+            export PATH="$HOME:/usr/bin:/bin"
+            PS1='fixture> '
+            _init_completion() { :; }
+            """
+            try rc.write(to: temp.appendingPathComponent(shell == "bash" ? ".bash_profile" : ".zshrc"), atomically: false, encoding: .utf8)
+            let home = shellQuote(temp.path)
+            let command = "export HOME=\(home) ZDOTDIR=\(home) SHELL=/bin/\(shell); " + InteractiveCompletion.command
+            launchTab(profiles[0], arguments: ["--noprofile","--norc","-c",command])
+            let tab = slots[0].session
+            wait { tab.screen.contains("fixture>") }
+            check(tab.screen.contains("fixture>"), shell + " startup")
+            tab.pressTab("kubectl --kubec")
+            wait { tab.screen.contains("--kubeconfig") }
+            check(tab.screen.contains("--kubeconfig"), shell + " option completion")
+            tab.pressTab("\u{15}kubectl --kubeconfig=dem")
+            wait { tab.screen.contains("=demo-config") }
+            check(tab.screen.contains("=demo-config"), shell + " path completion")
+            tab.typeLocal("\u{15}exit")
+            wait { self.slots[0].ended }
+            check(slots[0].ended, shell + " closed")
+            closeSlot(1)
+        }
+        let arg = TerminalCompletion.configPath("--kubeconfig=dir/file name", after: [])
+        check(arg?.value == "dir/file name" && arg?.option == "--kubeconfig=", "option path")
+        check(TerminalCompletion.configPath("file", after: ["--kubeconfig"])?.value == "file", "separate path")
+        check(TerminalCompletion.configPath("--kubeconfig=x", after: ["exec","pod","--"]) == nil, "end of arguments")
+        check(CompletionToken.escaped("--kubeconfig=dir/file name") == "--kubeconfig=dir/file\\ name", "escaped path")
+        print("PASS: Tab in Bash and Zsh, workbench flag, path and escaping")
         print("PASS: YAML recognition, hit targets, nested folding, Unicode, two independent local SwiftTerm sessions and close isolation")
     }
 }

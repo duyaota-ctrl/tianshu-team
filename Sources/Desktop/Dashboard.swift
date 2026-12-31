@@ -33,6 +33,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSSearchFieldDelegate, N
     private let tabsStrip = NSView()
     private var addTabButton: NSButton!
     private var slots = [ShellTab]()
+    private var openingTerminal = false
     private var tabNumber = 0
     private var selectedSlot = 0
     private var frontTab: ShellTab? { selectedSlot == 0 ? nil : slots[selectedSlot-1] }
@@ -48,7 +49,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSSearchFieldDelegate, N
         bar.addSubview(tabsScroll)
         addTabButton = actionButton("新建终端", "plus", .console, #selector(newTerminal), rect(713,6,108,31), in: bar)
         addTabButton.autoresizingMask = [.minXMargin]
-        addTabButton.toolTip = "在当前环境打开独立 SSH 终端（⌘T）"
+        addTabButton.toolTip = "新建 SSH 终端（⌘T），按住 ⌥ 点击可保留原始登录方式"
         let list = actionButton("", "chevron.down", .console, #selector(listTabs(_:)), rect(678,6,32,31), in: bar)
         list.setAccessibilityLabel("所有标签")
         list.toolTip = "所有标签 · ⌃Tab 切换 · ⌘1–9 跳转"
@@ -97,7 +98,7 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSSearchFieldDelegate, N
         let tab = frontTab
         workbench.isHidden = tab != nil
         terminalPane.isHidden = tab == nil
-        addTabButton.isEnabled = (tab?.profile ?? profiles[current]).isWorkbench && !busy
+        addTabButton.isEnabled = (tab?.profile ?? profiles[current]).isWorkbench && !busy && !openingTerminal
         if let tab {
             terminalHeader.stringValue = tab.profile.name + "  ·  SSH " + String(tab.number)
             terminalHint.stringValue = tab.profile.host + (tab.ended ? "  ·  已退出，⌘T 新建终端" : "  ·  交互式 Shell")
@@ -137,7 +138,29 @@ final class Dashboard: NSObject, NSApplicationDelegate, NSSearchFieldDelegate, N
         guard !busy, window.attachedSheet == nil, NSApp.keyWindow === window else { return }
         let profile = frontTab?.profile ?? profiles[current]
         guard profile.isWorkbench else { NSSound.beep(); return }
-        launchTab(profile, arguments: profile.commandHost.interactiveArguments)
+        guard !openingTerminal else { return }
+        let original = profile.commandHost.interactiveArguments
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            launchTab(profile, arguments: original)
+            return
+        }
+        openingTerminal = true
+        addTabButton.isEnabled = false
+        // OpenSSH forbids combining a configured RemoteCommand with a command argument.
+        // Inspect effective local settings off the main thread. Fail open to plain SSH.
+        async({
+            guard let config = try? localProcess("/usr/bin/ssh", ["-G"] + original, deadline: 3),
+                  config.status == 0,
+                  !config.output.split(separator: "\n").contains(where: { $0.hasPrefix("remotecommand ") })
+            else { return original }
+            return original + [InteractiveCompletion.command]
+        }) { result in
+            self.openingTerminal = false
+            let active = self.frontTab?.profile ?? self.profiles[self.current]
+            self.addTabButton.isEnabled = active.isWorkbench && !self.busy
+            guard active == profile, !self.busy, self.window.attachedSheet == nil else { return }
+            self.launchTab(profile, arguments: (try? result.get()) ?? original)
+        }
     }
 
     private func launchTab(_ profile: EnvironmentProfile, arguments: [String]) {
